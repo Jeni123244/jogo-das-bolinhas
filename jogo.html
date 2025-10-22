@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <title>Jogo das Bolinhas com Pause e Controles</title>
+  <style>
+    body {
+      text-align: center;
+      font-family: Arial, sans-serif;
+      background: #f0f0f0;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    #gameContainer {
+      display: none;
+      margin: 20px auto;
+      width: 600px;
+      position: relative;
+    }
+    canvas {
+      border: 2px solid #000;
+      background: white;
+      display: block;
+      margin: 0 auto;
+      touch-action: none;
+    }
+    #scoreboard {
+      margin: 10px;
+      font-size: 18px;
+    }
+    #controlsMenu {
+      margin-top: 50px;
+    }
+    button {
+      font-size: 16px;
+      padding: 10px 15px;
+      margin: 5px;
+      cursor: pointer;
+    }
+    #pauseBtn {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Jogo das Bolinhas</h1>
+  <div id="controlsMenu">
+    <p>Escolha o controle para jogar:</p>
+    <button data-control="teclas">Teclas W,A,S,D</button>
+    <button data-control="setas">Setas do Teclado</button>
+    <button data-control="mouse">Mouse</button>
+  </div>
+
+  <div id="gameContainer">
+    <button id="pauseBtn">Pausar</button>
+    <canvas id="gameCanvas" width="600" height="400"></canvas>
+    <div id="scoreboard">
+      <p id="score">Pontuação: 0</p>
+      <p id="highscore">Recorde: 0</p>
+    </div>
+  </div>
+
+  <audio id="bgm" src="https://upload.wikimedia.org/wikipedia/commons/3/32/Jeopardy_Theme_Song.mp3" loop></audio>
+  <audio id="hitSound" src="https://www.soundjay.com/button/sounds/button-10.mp3"></audio>
+  <audio id="scoreSound" src="https://www.soundjay.com/button/sounds/button-4.mp3"></audio>
+
+<script>
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const controlsMenu = document.getElementById('controlsMenu');
+  const gameContainer = document.getElementById('gameContainer');
+  const scoreDisplay = document.getElementById('score');
+  const highscoreDisplay = document.getElementById('highscore');
+
+  let controlType = null; // 'teclas', 'setas', 'mouse'
+  let gamePaused = false;
+  let gameOver = false;
+
+  // Player setup
+  const player = {
+    x: 300,
+    y: 200,
+    radius: 10,
+    color: 'black',
+    speed: 4,
+    shield: false,
+    shieldTimer: 0
+  };
+
+  let keys = {};
+  let mousePos = { x: null, y: null };
+
+  // Enemy setup
+  const enemies = [];
+  let enemyCount = 5;
+  let enemySpeed = 2;
+
+  // Score
+  let score = 0;
+  let highscore = localStorage.getItem('highscore') || 0;
+  highscoreDisplay.textContent = "Recorde: " + highscore;
+
+  // Sounds
+  const bgm = document.getElementById('bgm');
+  const hitSound = document.getElementById('hitSound');
+  const scoreSound = document.getElementById('scoreSound');
+
+  // Cria inimigos
+  function createEnemies(count) {
+    for (let i = 0; i < count; i++) {
+      enemies.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        radius: 10,
+        color: 'red',
+        dx: (Math.random() - 0.5) * enemySpeed * 2,
+        dy: (Math.random() - 0.5) * enemySpeed * 2
+      });
+    }
+  }
+
+  // Inicializa inimigos
+  createEnemies(enemyCount);
+
+  // Event listeners para controle de teclado
+  document.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+  });
+  document.addEventListener('keyup', e => {
+    keys[e.key.toLowerCase()] = false;
+  });
+
+  // Mouse movement para controle mouse
+  canvas.addEventListener('mousemove', e => {
+    if (controlType === 'mouse' && !gamePaused && !gameOver) {
+      const rect = canvas.getBoundingClientRect();
+      mousePos.x = e.clientX - rect.left;
+      mousePos.y = e.clientY - rect.top;
+    }
+  });
+
+  // Touch support for mobile mouse control
+  canvas.addEventListener('touchmove', e => {
+    if (controlType === 'mouse' && !gamePaused && !gameOver) {
+      const rect = canvas.getBoundingClientRect();
+      mousePos.x = e.touches[0].clientX - rect.left;
+      mousePos.y = e.touches[0].clientY - rect.top;
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  // Função para mover o jogador baseado no controle escolhido
+  function movePlayer() {
+    if (gamePaused || gameOver) return;
+
+    if (controlType === 'teclas') {
+      // W,A,S,D
+      if (keys['w']) player.y -= player.speed;
+      if (keys['s']) player.y += player.speed;
+      if (keys['a']) player.x -= player.speed;
+      if (keys['d']) player.x += player.speed;
+    } else if (controlType === 'setas') {
+      // setas
+      if (keys['arrowup']) player.y -= player.speed;
+      if (keys['arrowdown']) player.y += player.speed;
+      if (keys['arrowleft']) player.x -= player.speed;
+      if (keys['arrowright']) player.x += player.speed;
+    } else if (controlType === 'mouse') {
+      // Seguir o mouse com suavidade
+      if (mousePos.x !== null && mousePos.y !== null) {
+        const dx = mousePos.x - player.x;
+        const dy = mousePos.y - player.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > player.speed) {
+          player.x += (dx / dist) * player.speed;
+          player.y += (dy / dist) * player.speed;
+        } else {
+          player.x = mousePos.x;
+          player.y = mousePos.y;
+        }
+      }
+    }
+
+    // Limitar dentro do canvas
+    player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+    player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+  }
+
+  // Função para desenhar uma bolinha
+  function drawCircle(x, y, radius, color) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // Atualiza inimigos e faz eles "quicarem"
+  function updateEnemies() {
+    for (let enemy of enemies) {
+      enemy.x += enemy.dx;
+      enemy.y += enemy.dy;
+
+      if (enemy.x <= enemy.radius || enemy.x >= canvas.width - enemy.radius) enemy.dx *= -1;
+      if (enemy.y <= enemy.radius || enemy.y >= canvas.height - enemy.radius) enemy.dy *= -1;
+    }
+  }
+
+  // Checa colisão entre duas bolinhas
+  function checkCollision(c1, c2) {
+    const dx = c1.x - c2.x;
+    const dy = c1.y - c2.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    return distance < c1.radius + c2.radius;
+  }
+
+  // Desenha o escudo azul se ativo
+  function drawShield() {
+    if (player.shield) {
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.radius + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'blue';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  // Função principal de desenho
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawCircle(player.x, player.y, player.radius, player.color);
+    drawShield();
+
+    for (let enemy of enemies) {
+      drawCircle(enemy.x, enemy.y, enemy.radius, enemy.color);
+    }
+  }
+
+  // Atualiza a pontuação e verifica power-ups/dificuldade
+  function updateScore() {
+    if (gamePaused || gameOver) return;
+
+    score++;
+    scoreDisplay.textContent = 'Pontuação: ' + score;
+
+    // Som ao pontuar (limitado para não encher o áudio)
+    if (score % 10 === 0) {
+      scoreSound.play();
+    }
+
+    // Power-up escudo a cada 500 pontos
+    if (score % 500 === 0 && !player.shield) {
+      player.shield = true;
+      player.shieldTimer = 300;
+    }
+
+    // Aumenta dificuldade a cada 1000 pontos
+    if (score % 1000 === 0) {
+      enemySpeed += 0.5;
+      createEnemies(1);
+    }
+  }
+
+  // Loop principal do jogo
+  function gameLoop() {
+    if (gamePaused) {
+      requestAnimationFrame(gameLoop);
+      return;
+    }
+    if (gameOver) return;
+
+    movePlayer();
+    updateEnemies();
+
+    for (let enemy of enemies) {
+      if (checkCollision(player, enemy)) {
+        if (player.shield) {
+          player.shield = false;
+          enemy.dx *= -1;
+          enemy.dy *= -1;
+        } else {
+          gameOver = true;
+          hitSound.play();
+
+          if (score > highscore) {
+            localStorage.setItem('highscore', score);
+            highscore = score;
+            highscoreDisplay.textContent = "Recorde: " + highscore;
+          }
+
+          setTimeout(() => {
+            alert('Game Over! Sua pontuação: ' + score);
+            location.reload();
+          }, 100);
+          return;
+        }
+      }
+    }
+
+    if (player.shield) {
+      player.shieldTimer--;
+      if (player.shieldTimer <= 0) {
+        player.shield = false;
+      }
+    }
+
+    draw();
+    updateScore();
+    requestAnimationFrame(gameLoop);
+  }
+
+  // Controle do botão pause/play
+  pauseBtn.addEventListener('click', () => {
+    gamePaused = !gamePaused;
+    pauseBtn.textContent = gamePaused ? 'Continuar' : 'Pausar';
+
+    if (!gamePaused) {
+      gameLoop();
+    }
+    // Pausa ou toca música
+    if (gamePaused) {
+      bgm.pause();
+    } else {
+      bgm.play();
+    }
+  });
+
+  // Controle do menu de escolha de controle
+  controlsMenu.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      controlType = btn.getAttribute('data-control');
+      controlsMenu.style.display = 'none';
+      gameContainer.style.display = 'block';
+      bgm.volume = 0.2;
+      bgm.play();
+      gameLoop();
+    });
+  });
+
+</script>
+</body>
+</html>
